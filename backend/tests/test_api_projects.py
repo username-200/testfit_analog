@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 
 SCENARIO_PAYLOAD = {
     "name": "Baseline",
@@ -99,6 +100,38 @@ def test_compare_scenarios(client, auth_headers):
     rows = resp.json()["rows"]
     assert rows[0]["status"] == "done"
     assert rows[1]["error"] == "Not calculated yet"
+
+
+def test_scenario_requires_efficiency_ratio(client, auth_headers):
+    headers = auth_headers()
+    project = client.post("/projects", json={"name": "Complex G"}, headers=headers).json()
+    payload = json.loads(json.dumps(SCENARIO_PAYLOAD))
+    del payload["inputs"]["buildings"][0]["efficiency_ratio"]
+    resp = client.post(f"/projects/{project['id']}/scenarios", json=payload, headers=headers)
+    assert resp.status_code == 422
+
+
+def test_scenario_requires_units_count_or_avg_unit_area(client, auth_headers):
+    headers = auth_headers()
+    project = client.post("/projects", json={"name": "Complex H"}, headers=headers).json()
+    payload = json.loads(json.dumps(SCENARIO_PAYLOAD))
+    del payload["inputs"]["buildings"][0]["units_count"]
+    resp = client.post(f"/projects/{project['id']}/scenarios", json=payload, headers=headers)
+    assert resp.status_code == 422
+
+    payload["inputs"]["buildings"][0]["avg_unit_area_m2"] = 80
+    resp2 = client.post(f"/projects/{project['id']}/scenarios", json=payload, headers=headers)
+    assert resp2.status_code == 201
+
+
+def test_scenario_accepts_cadastral_number_as_informational_only(client, auth_headers):
+    headers = auth_headers()
+    project = client.post("/projects", json={"name": "Complex I"}, headers=headers).json()
+    payload = json.loads(json.dumps(SCENARIO_PAYLOAD))
+    payload["inputs"]["site"]["cadastral_number"] = "77:01:0001001:1"
+    resp = client.post(f"/projects/{project['id']}/scenarios", json=payload, headers=headers)
+    assert resp.status_code == 201
+    assert resp.json()["inputs"]["site"]["cadastral_number"] == "77:01:0001001:1"
 
 
 def test_editor_can_edit_viewer_cannot(client, auth_headers):

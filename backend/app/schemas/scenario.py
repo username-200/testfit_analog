@@ -12,7 +12,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Annotated, Literal, Union
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.schemas.rules import Rule
 
@@ -34,6 +34,12 @@ class SiteInput(BaseModel):
     boundary: Polygon
     area_m2: float | None = Field(default=None, gt=0)
     coordinate_system: str = "local"
+    # Purely a user-entered reference for looking the parcel up on the
+    # public Rosreestr cadastral map (pkk.rosreestr.ru) - never fetched,
+    # parsed, or validated against any registry. It does not feed the
+    # boundary/geometry used in calculations; the user still draws/enters
+    # that themselves. See README "Cadastral map reference".
+    cadastral_number: str | None = Field(default=None, max_length=64)
 
 
 class GeometryInput(BaseModel):
@@ -82,16 +88,34 @@ BuildingShape = Annotated[Union[RectangleShape, PolygonShape], Field(discriminat
 
 
 class BuildingInput(BaseModel):
+    """A building's required fields are exactly the ones the calculation
+    engine needs to produce every ТЭП value without guessing anything
+    (spec constraint: never silently default a missing number). Anything
+    not required here (e.g. parking_spaces) is allowed to stay unset, and
+    the corresponding output is simply left null with a warning - see
+    app/services/calculation.py.
+    """
+
     id: str
     name: str | None = None
     shape: BuildingShape
     floors_above_ground: int = Field(gt=0)
     floor_height_m: float = Field(gt=0)
     basement_floors: int = Field(default=0, ge=0)
-    efficiency_ratio: float | None = Field(default=None, gt=0, le=1)
+    efficiency_ratio: float = Field(gt=0, le=1, description="Required - needed for usable_area_m2.")
     units_count: int | None = Field(default=None, ge=0)
     avg_unit_area_m2: float | None = Field(default=None, gt=0)
     parking_spaces: int | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def _require_unit_sizing(self) -> "BuildingInput":
+        if self.units_count is None and self.avg_unit_area_m2 is None:
+            raise ValueError(
+                f"Building '{self.id}': specify either units_count or avg_unit_area_m2 "
+                "so units_count can be determined - otherwise total_units/parking "
+                "requirements can never be calculated."
+            )
+        return self
 
 
 class ScenarioInputs(BaseModel):

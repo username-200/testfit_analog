@@ -23,9 +23,13 @@ as more authoritative than it is:
 - It does **not** claim or imply automatic legal/regulatory compliance.
   A scenario with zero warnings/errors means "no *user-defined* rule was
   violated" - nothing more.
-- It never invents a value you didn't supply. If a number is missing
-  (e.g. `efficiency_ratio` for a building), the dependent output field is
-  left `null` and a warning explains why - it is never guessed or defaulted.
+- It never invents a value you didn't supply. The fields a building needs
+  for its core ТЭП (`efficiency_ratio`, and either `units_count` or
+  `avg_unit_area_m2`) are **required** - the API rejects saving a scenario
+  without them (see [Mandatory fields](#mandatory-fields)) rather than
+  quietly computing a partial result. Anything not required that's still
+  missing (e.g. `parking_spaces`) leaves the dependent output field `null`
+  with a warning explaining why - never guessed or defaulted.
 - It is not a BIM tool. There is no IFC, no structural/MEP model, no
   clash detection - only footprints, floor counts, and derived areas.
 - The 2D plan uses a **local planar coordinate system in meters**, not
@@ -127,13 +131,34 @@ deliberate simplification:
 If you need to place a scenario on a real map later, that is a separate,
 explicitly out-of-scope feature (geocoding/projection module).
 
+## Cadastral map reference
+
+The site form has an optional **cadastral number** field and an **"Открыть
+на ПКК Росреестра"** button that opens the official Public Cadastral Map
+(`https://pkk.rosreestr.ru/`) in a new browser tab, pre-searched by that
+number when one is entered.
+
+This is deliberately just an outbound link, not an integration:
+
+- It is a plain client-side `window.open()` - no backend call, no key, no
+  cost, and it works entirely in the user's own browser.
+- Rosreestr's PKK has no documented, stable public API. Per the hard
+  constraint against depending on unverified external APIs, the backend
+  never calls it, parses it, or imports geometry from it.
+- `cadastral_number` (`inputs.site.cadastral_number`) is stored purely as a
+  reference string, exactly like the other situational notes fields - it
+  is never validated against the registry and never feeds the calculation.
+  You still draw/enter the site boundary yourself (rectangle or polygon);
+  use the map only to visually cross-check it against the official source.
+
 ## Data model
 
 ### Scenario input (`ScenarioInputs`)
 
 ```
 {
-  "site": { "boundary": <GeoJSON Polygon, local meters>, "area_m2"?: number, "coordinate_system": "local" },
+  "site": { "boundary": <GeoJSON Polygon, local meters>, "area_m2"?: number,
+            "coordinate_system": "local", "cadastral_number"?: string },
   "geometry": { "max_height_m"?, "max_floors"?, "setback_m"?, "orientation_deg"? },
   "technical": { "building_type"?, "structural_scheme"?, "parking": {"spaces"?, "area_m2"?}, "notes"? },
   "situational": { "restricted_zones": [Polygon...], "neighboring_buildings": [Polygon...],
@@ -144,16 +169,33 @@ explicitly out-of-scope feature (geocoding/projection module).
       "shape": { "type": "rectangle", "width_m", "depth_m", "position": [x,y], "rotation_deg" }
              | { "type": "polygon", "coordinates": [[x,y], ...] },
       "floors_above_ground", "floor_height_m", "basement_floors"?,
-      "efficiency_ratio"?, "units_count"?, "avg_unit_area_m2"?, "parking_spaces"?
+      "efficiency_ratio", "units_count"?, "avg_unit_area_m2"?, "parking_spaces"?
     }
   ]
 }
 ```
 
-A rectangular footprint is a first-class shape; any other outline
-(L-shaped, U-shaped/П-образная, or fully arbitrary) is expressed as
-`"type": "polygon"` with an explicit coordinate list - there is no separate
-generator for named shapes beyond the rectangle convenience case.
+`?` marks an optional field; `cadastral_number` is covered above. A
+rectangular footprint is a first-class shape; any other outline (L-shaped,
+U-shaped/П-образная, or fully arbitrary) is expressed as `"type": "polygon"`
+with an explicit coordinate list - there is no separate generator for named
+shapes beyond the rectangle convenience case.
+
+### Mandatory fields
+
+Every `buildings[]` entry must include `efficiency_ratio`, plus at least
+one of `units_count` / `avg_unit_area_m2` - these are exactly the inputs
+the calculation engine needs to produce `usable_area_m2` and `units_count`
+without guessing. This is enforced by the API itself
+(`POST`/`PUT .../scenarios`, `app/schemas/scenario.py`): a request missing
+either returns `422` and the scenario is not saved, and the frontend form
+mirrors this - the "Создать сценарий"/"Сохранить" button won't submit
+until those fields are filled (native HTML5 `required` on
+`efficiency_ratio`, plus a client-side check for the units-or-avg-area
+pair, with a Russian-language error naming the building and the missing
+field). `parking_spaces` and everything else stays genuinely optional -
+its output is `null` with a warning, not blocked, since not every scenario
+needs parking accounted for.
 
 ### Rules format
 

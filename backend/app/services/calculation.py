@@ -125,6 +125,11 @@ def calculate_scenario(inputs: dict, rules: list[dict]) -> dict:
         )
 
         efficiency_ratio = b.get("efficiency_ratio")
+        # efficiency_ratio and (units_count or avg_unit_area_m2) are required
+        # by ScenarioInputs/BuildingInput at save time (see
+        # app/schemas/scenario.py), so these branches shouldn't trigger via
+        # the normal API - they stay as a safety net for this function's own
+        # contract (it also gets called/tested directly with raw dicts).
         usable_area = None
         if efficiency_ratio is not None:
             usable_area = round(gross_floor_area * efficiency_ratio, 4)

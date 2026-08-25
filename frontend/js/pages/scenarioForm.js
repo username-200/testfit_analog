@@ -48,6 +48,18 @@ function siteShapeBlock(existing) {
     </div>
     <label>Площадь участка, м² (необязательно; если не указана — вычисляется из контура)</label>
     <input type="number" id="site-area" min="0" step="0.01" value="${existing?.area_m2 ?? ""}">
+
+    <label>Кадастровый номер участка (необязательно, справочно)</label>
+    <div class="row" style="align-items:flex-end">
+      <input id="site-cadastral" placeholder="напр. 77:01:0001001:1" value="${existing?.cadastral_number ?? ""}">
+      <button type="button" class="secondary" id="open-pkk-btn" style="flex:0 0 auto">Открыть на ПКК Росреестра ↗</button>
+    </div>
+    <p class="hint">
+      Открывает официальную Публичную кадастровую карту Росреестра (pkk.rosreestr.ru) в новой вкладке,
+      чтобы визуально свериться с границами участка. Это просто ссылка на внешний сайт для справки —
+      программа не запрашивает и не подставляет координаты оттуда автоматически; контур участка
+      (форма/полигон выше) вы по-прежнему задаёте вручную.
+    </p>
   `;
 }
 
@@ -91,10 +103,13 @@ function buildingBlock(index, b) {
       <div><label>Подземных этажей</label><input class="b-basement" type="number" min="0" value="${b?.basement_floors ?? 0}"></div>
     </div>
     <div class="row">
-      <div><label>Коэфф. эффективности этажа (0-1)</label><input class="b-efficiency" type="number" min="0" max="1" step="0.01" value="${b?.efficiency_ratio ?? ""}"></div>
-      <div><label>Кол-во квартир (если известно)</label><input class="b-units" type="number" min="0" value="${b?.units_count ?? ""}"></div>
-      <div><label>Средняя площадь квартиры, м² (если кол-во неизвестно)</label><input class="b-avg-unit" type="number" min="0" step="0.1" value="${b?.avg_unit_area_m2 ?? ""}"></div>
+      <div><label>Коэфф. эффективности этажа (0-1) *</label><input class="b-efficiency" type="number" min="0.01" max="1" step="0.01" value="${b?.efficiency_ratio ?? ""}" required></div>
+      <div><label>Кол-во квартир **</label><input class="b-units" type="number" min="0" value="${b?.units_count ?? ""}"></div>
+      <div><label>Средняя площадь квартиры, м² **</label><input class="b-avg-unit" type="number" min="0" step="0.1" value="${b?.avg_unit_area_m2 ?? ""}"></div>
     </div>
+    <p class="hint">* обязательно — без него нельзя посчитать полезную площадь.
+      ** обязательно заполнить хотя бы одно из двух — без этого нельзя посчитать
+      количество квартир и, соответственно, требуемое число машино-мест.</p>
     <label>Машино-мест у корпуса (если задано пользователем)</label>
     <input class="b-parking" type="number" min="0" value="${b?.parking_spaces ?? ""}">
   </div>`;
@@ -163,7 +178,17 @@ function readSiteInput() {
     coordinate_system: "local",
   };
   if (areaRaw !== "") site.area_m2 = parseFloat(areaRaw);
+  const cadastral = document.getElementById("site-cadastral").value.trim();
+  if (cadastral) site.cadastral_number = cadastral;
   return site;
+}
+
+function openPublicCadastralMap() {
+  const number = document.getElementById("site-cadastral").value.trim();
+  const url = number
+    ? `https://pkk.rosreestr.ru/#/search/${encodeURIComponent(number)}`
+    : "https://pkk.rosreestr.ru/";
+  window.open(url, "_blank", "noopener,noreferrer");
 }
 
 function readBuildings() {
@@ -198,6 +223,12 @@ function readBuildings() {
         block.querySelector(".b-parking").value === "" ? null : parseInt(block.querySelector(".b-parking").value, 10),
     };
     if (!b.id) throw new Error("У каждого корпуса должен быть ID");
+    if (b.efficiency_ratio === null) {
+      throw new Error(`Корпус «${b.id}»: не заполнен коэффициент эффективности этажа — без него нельзя посчитать полезную площадь.`);
+    }
+    if (b.units_count === null && b.avg_unit_area_m2 === null) {
+      throw new Error(`Корпус «${b.id}»: заполните «Кол-во квартир» или «Среднюю площадь квартиры» — без этого нельзя посчитать количество квартир.`);
+    }
     buildings.push(b);
   }
   return buildings;
@@ -336,6 +367,7 @@ export async function renderScenarioForm(container, { projectId, scenarioId }) {
     document.getElementById("site-rectangle-fields").style.display = e.target.value === "rectangle" ? "" : "none";
     document.getElementById("site-polygon-fields").style.display = e.target.value === "polygon" ? "" : "none";
   });
+  document.getElementById("open-pkk-btn").addEventListener("click", openPublicCadastralMap);
 
   const buildingsContainer = document.getElementById("buildings-container");
   const rulesContainer = document.getElementById("rules-container");

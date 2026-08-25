@@ -104,6 +104,12 @@ export async function renderResultPage(container, { scenarioId }) {
         <div id="map2d"></div>
         <div id="map3d" style="display:none;margin-top:10px"></div>
         <p class="hint">Локальная плоская система координат (метры), без привязки к реальным географическим координатам — см. README.</p>
+        ${
+          result.inputs.site?.cadastral_number
+            ? `<p class="hint">Кадастровый номер (справочно): <strong>${result.inputs.site.cadastral_number}</strong>
+                <button type="button" class="secondary" id="open-pkk-result-btn" style="margin-left:8px">Открыть на ПКК Росреестра ↗</button></p>`
+            : ""
+        }
       </div>
 
       <div class="panel">
@@ -161,6 +167,15 @@ export async function renderResultPage(container, { scenarioId }) {
       restrictedZones: result.inputs.situational?.restricted_zones || [],
       issues: [...result.errors, ...result.warnings],
     });
+
+    const pkkBtn = document.getElementById("open-pkk-result-btn");
+    if (pkkBtn) {
+      pkkBtn.addEventListener("click", () => {
+        const number = result.inputs.site.cadastral_number;
+        const url = `https://pkk.rosreestr.ru/#/search/${encodeURIComponent(number)}`;
+        window.open(url, "_blank", "noopener,noreferrer");
+      });
+    }
 
     document.getElementById("toggle-3d").addEventListener("change", async (e) => {
       const el3d = document.getElementById("map3d");
