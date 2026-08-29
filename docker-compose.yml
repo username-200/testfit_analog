@@ -1,0 +1,28 @@
+services:
+  backend:
+    build: ./backend
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-sqlite:///./data/app.db}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env - see .env.example}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-1440}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
+      DEBUG: ${DEBUG:-false}
+    volumes:
+      - backend-data:/app/data
+    expose:
+      - "8000"
+    restart: unless-stopped
+    # For PostgreSQL instead of SQLite: set DATABASE_URL to
+    # postgresql+psycopg2://user:pass@db:5432/appdb and add a `db` service
+    # (postgres:16-alpine) with its own named volume. See README.md.
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  backend-data:
