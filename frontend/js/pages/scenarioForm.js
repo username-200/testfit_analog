@@ -49,16 +49,22 @@ function siteShapeBlock(existing) {
     <label>Площадь участка, м² (необязательно; если не указана — вычисляется из контура)</label>
     <input type="number" id="site-area" min="0" step="0.01" value="${existing?.area_m2 ?? ""}">
 
-    <label>Кадастровый номер участка (необязательно, справочно)</label>
+    <label>Кадастровый номер участка (необязательно)</label>
     <div class="row" style="align-items:flex-end">
       <input id="site-cadastral" placeholder="напр. 77:01:0001001:1" value="${existing?.cadastral_number ?? ""}">
       <button type="button" class="secondary" id="open-pkk-btn" style="flex:0 0 auto">Открыть на ПКК Росреестра ↗</button>
+      <button type="button" class="secondary" id="fetch-nspd-btn" style="flex:0 0 auto">Загрузить границы с НСПД ⚠</button>
     </div>
+    <div id="nspd-status"></div>
     <p class="hint">
-      Открывает официальную Публичную кадастровую карту Росреестра (pkk.rosreestr.ru) в новой вкладке,
-      чтобы визуально свериться с границами участка. Это просто ссылка на внешний сайт для справки —
-      программа не запрашивает и не подставляет координаты оттуда автоматически; контур участка
-      (форма/полигон выше) вы по-прежнему задаёте вручную.
+      «Открыть на ПКК» — просто ссылка на официальную карту Росреестра в новой вкладке, для визуальной сверки.<br>
+      «Загрузить границы с НСПД» — экспериментальная автозагрузка контура участка с nspd.gov.ru по кадастровому
+      номеру: подставит полигон в поле ниже, который затем можно проверить и поправить вручную.
+      Это <strong>не официальный API</strong> (внутренний эндпоинт карты Росреестра, без гарантий и SLA) — он может
+      не сработать, вернуть капчу или измениться в любой момент; в этом случае просто задайте контур вручную,
+      как раньше. Координаты пересчитываются из широты/долготы в локальные метры простым приближением
+      (без точной геодезической проекции) — для участка это даёт точность до долей процента по площади,
+      но не является точной геодезической съёмкой. Подробнее — в README.
     </p>
   `;
 }
@@ -189,6 +195,49 @@ function openPublicCadastralMap() {
     ? `https://pkk.rosreestr.ru/#/search/${encodeURIComponent(number)}`
     : "https://pkk.rosreestr.ru/";
   window.open(url, "_blank", "noopener,noreferrer");
+}
+
+async function fetchNspdBoundary(container) {
+  const numberInput = document.getElementById("site-cadastral");
+  const statusBox = document.getElementById("nspd-status");
+  const number = numberInput.value.trim();
+  if (!number) {
+    statusBox.innerHTML = `<div class="error-banner">Сначала укажите кадастровый номер участка.</div>`;
+    numberInput.focus();
+    return;
+  }
+
+  const btn = document.getElementById("fetch-nspd-btn");
+  btn.disabled = true;
+  const originalLabel = btn.textContent;
+  btn.innerHTML = `<span class="spinner"></span> Запрашиваю НСПД...`;
+  statusBox.innerHTML = "";
+
+  try {
+    const result = await api.get("/cadastral/lookup", { params: { number } });
+    const ring = result.boundary.coordinates[0].slice(0, -1); // drop closing point for the editor
+
+    document.getElementById("site-mode").value = "polygon";
+    document.getElementById("site-rectangle-fields").style.display = "none";
+    document.getElementById("site-polygon-fields").style.display = "";
+    const polyField = document.getElementById("site-polygon");
+    polyField.value = JSON.stringify(ring);
+    polyField.dispatchEvent(new Event("input", { bubbles: true }));
+
+    statusBox.innerHTML = `<div class="info-banner">
+      Контур загружен с НСПД (${result.source}). Это неофициальный источник без гарантий — сверьте
+      его визуально по ссылке «Открыть на ПКК» и при необходимости поправьте координаты вручную
+      перед сохранением. Площадь участка будет пересчитана из этого контура.
+    </div>`;
+    refreshValidationHighlights(container);
+  } catch (err) {
+    statusBox.innerHTML = `<div class="error-banner">
+      Не удалось загрузить границы с НСПД: ${err.message} Можно задать контур участка вручную выше.
+    </div>`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = originalLabel;
+  }
 }
 
 function readBuildings() {
@@ -422,6 +471,7 @@ export async function renderScenarioForm(container, { projectId, scenarioId }) {
     document.getElementById("site-polygon-fields").style.display = e.target.value === "polygon" ? "" : "none";
   });
   document.getElementById("open-pkk-btn").addEventListener("click", openPublicCadastralMap);
+  document.getElementById("fetch-nspd-btn").addEventListener("click", () => fetchNspdBoundary(container));
 
   const buildingsContainer = document.getElementById("buildings-container");
   const rulesContainer = document.getElementById("rules-container");

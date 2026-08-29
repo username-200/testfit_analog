@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.deps import get_current_user
-from app.api.routes import auth, export, projects, reference, scenarios
+from app.api.routes import auth, cadastral, export, projects, reference, scenarios
 from app.core.config import get_settings
 from app.db.session import Base, engine
 from app.models.user import User
@@ -79,3 +79,4 @@ app.include_router(projects.router)
 app.include_router(scenarios.router)
 app.include_router(export.router)
 app.include_router(reference.router)
+app.include_router(cadastral.router)

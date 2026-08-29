@@ -1,10 +1,17 @@
 """Geometry helpers built on Shapely.
 
 Everything here operates on plain planar (x, y) coordinates in meters -
-the "local coordinate system" described in README.md. No projection or
-geodesy is performed; that is out of scope for the MVP (see spec §9).
+the "local coordinate system" described in README.md. No real geodesy
+(precise map projections, datum handling) is performed; that is out of
+scope for the MVP (see spec §9). The one deliberate exception is
+`lonlat_ring_to_local_meters`, a simple approximation used solely to
+turn a WGS84 boundary fetched from the cadastral map (app.services.
+cadastral) into this app's local meters - see that function's docstring
+and README "Cadastral map reference" for the accuracy tradeoff.
 """
 from __future__ import annotations
+
+import math
 
 from shapely.affinity import rotate, translate
 from shapely.geometry import Polygon as ShapelyPolygon
@@ -73,3 +80,30 @@ def is_within(footprint: ShapelyPolygon, site: ShapelyPolygon) -> bool:
 
 def intersects_any(footprint: ShapelyPolygon, others: list[ShapelyPolygon]) -> bool:
     return any(footprint.intersects(o) for o in others)
+
+
+_EARTH_RADIUS_M = 6371000.0
+
+
+def lonlat_ring_to_local_meters(ring: list[list[float]]) -> tuple[list[list[float]], tuple[float, float]]:
+    """Projects a WGS84 [lon, lat] ring to local planar meters using a
+    simple equirectangular approximation centered on the ring's own
+    centroid (not a real geodetic projection - no MSK/UTM zone lookup,
+    no ellipsoid). Good enough for a single parcel (up to a few km
+    across): the distortion this introduces is a small fraction of a
+    percent of area at that scale. Returns (local_ring, (lon0, lat0))
+    where (lon0, lat0) is the reference point the ring was centered on.
+    """
+    if not ring:
+        raise GeometryError("Empty coordinate ring")
+    lon0 = sum(p[0] for p in ring) / len(ring)
+    lat0 = sum(p[1] for p in ring) / len(ring)
+    lat0_rad = math.radians(lat0)
+    local_ring = [
+        [
+            round(math.radians(lon - lon0) * _EARTH_RADIUS_M * math.cos(lat0_rad), 3),
+            round(math.radians(lat - lat0) * _EARTH_RADIUS_M, 3),
+        ]
+        for lon, lat in ring
+    ]
+    return local_ring, (lon0, lat0)

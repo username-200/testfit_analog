@@ -133,23 +133,57 @@ explicitly out-of-scope feature (geocoding/projection module).
 
 ## Cadastral map reference
 
-The site form has an optional **cadastral number** field and an **"Открыть
-на ПКК Росреестра"** button that opens the official Public Cadastral Map
-(`https://pkk.rosreestr.ru/`) in a new browser tab, pre-searched by that
-number when one is entered.
+The site form has an optional **cadastral number** field with two buttons.
 
-This is deliberately just an outbound link, not an integration:
+### "Открыть на ПКК Росреестра" - a plain link, always reliable
 
-- It is a plain client-side `window.open()` - no backend call, no key, no
-  cost, and it works entirely in the user's own browser.
-- Rosreestr's PKK has no documented, stable public API. Per the hard
-  constraint against depending on unverified external APIs, the backend
-  never calls it, parses it, or imports geometry from it.
-- `cadastral_number` (`inputs.site.cadastral_number`) is stored purely as a
-  reference string, exactly like the other situational notes fields - it
-  is never validated against the registry and never feeds the calculation.
-  You still draw/enter the site boundary yourself (rectangle or polygon);
-  use the map only to visually cross-check it against the official source.
+Opens the official Public Cadastral Map (`https://pkk.rosreestr.ru/`) in a
+new browser tab, pre-searched by that number. This is a plain client-side
+`window.open()` - no backend call, no key, no cost, works entirely in the
+user's own browser, and cannot break because it doesn't depend on any
+particular API shape.
+
+`cadastral_number` (`inputs.site.cadastral_number`) itself is stored purely
+as a reference string, exactly like the other situational notes fields -
+it is never validated against the registry.
+
+### "Загрузить границы с НСПД" - best-effort boundary auto-fetch
+
+Fills the site boundary polygon automatically from the cadastral number, by
+querying NSPD (`nspd.gov.ru`) - Rosreestr's current public cadastral map
+portal (the successor to PKK). This is explicitly an **unofficial,
+best-effort** feature, not a verified integration, added after confirming
+there is no free, documented, officially-supported Rosreestr API for this
+(only paid third-party EGRN-data resellers are - see git history / PR
+discussion for that research). Concretely:
+
+- `app/services/cadastral.py` calls the same internal search endpoint
+  NSPD's own web map uses (`GET .../api/geoportal/v2/search/geoportal`) -
+  confirmed by reading the source of the open-source
+  [rosreestr2coord](https://github.com/rendrom/rosreestr2coord) project,
+  not guessed. It has no published contract, no SLA, and can change,
+  rate-limit, or start requiring a CAPTCHA at any time without notice.
+- Every failure (parcel not found, service down, timeout, unexpected
+  response shape) surfaces a clear Russian-language message and changes
+  nothing - manual boundary entry (rectangle or polygon) remains the
+  primary, fully-supported path regardless of whether this button works.
+- The fetched geometry arrives from NSPD as WGS84 (lon/lat). Since the rest
+  of the app works in local planar meters (see
+  [Coordinate system](#coordinate-system)), it's converted with
+  `geometry.lonlat_ring_to_local_meters` - a simple equirectangular
+  approximation centered on the parcel's own centroid, not a real geodetic
+  projection (no MSK/UTM zone lookup, no new dependency). For a
+  single-parcel scale (tens to low hundreds of meters across) the
+  resulting area error is a small fraction of a percent - fine for a
+  feasibility estimate, not a substitute for a real survey.
+- The user still reviews (and can hand-edit) the filled-in polygon before
+  saving, and is prompted to cross-check it against the official PKK link.
+- **Not live-tested end-to-end**: this was built and unit-tested (with a
+  mocked HTTP layer) in a sandboxed environment whose egress policy blocks
+  `nspd.gov.ru` outright, so the real network call has not been exercised
+  against the live service. Test it against the real endpoint after you
+  deploy, and treat it as experimental until you've confirmed it works
+  from your own network.
 
 ## Data model
 
@@ -263,6 +297,7 @@ GET    /scenarios/{scenario_id}/export/json
 GET    /scenarios/{scenario_id}/export/geojson
 GET    /scenarios/{scenario_id}/export/csv
 GET    /reference/building-types | /structural-schemes | /units | /rule-types
+GET    /cadastral/lookup?number=...   # best-effort NSPD boundary fetch, see "Cadastral map reference"
 ```
 
 Interactive OpenAPI docs are served at `/docs` by FastAPI.
