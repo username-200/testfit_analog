@@ -38,12 +38,12 @@ function siteShapeBlock(existing) {
     </select>
     <div id="site-rectangle-fields" style="${mode === "rectangle" ? "" : "display:none"}">
       <div class="row">
-        <div><label>Ширина, м</label><input type="number" id="site-width" value="${width}" min="1" step="0.1"></div>
-        <div><label>Глубина, м</label><input type="number" id="site-depth" value="${depth}" min="1" step="0.1"></div>
+        <div><label>Ширина, м *</label><input type="number" id="site-width" value="${width}" min="1" step="0.1"></div>
+        <div><label>Глубина, м *</label><input type="number" id="site-depth" value="${depth}" min="1" step="0.1"></div>
       </div>
     </div>
     <div id="site-polygon-fields" style="${mode === "polygon" ? "" : "display:none"}">
-      <label>Координаты контура (JSON, [[x,y], ...], локальная СК в метрах)</label>
+      <label>Координаты контура (JSON, [[x,y], ...], локальная СК в метрах) *</label>
       <textarea id="site-polygon">${polyText}</textarea>
     </div>
     <label>Площадь участка, м² (необязательно; если не указана — вычисляется из контура)</label>
@@ -73,7 +73,7 @@ function buildingBlock(index, b) {
       <button type="button" class="secondary remove-building">Удалить</button>
     </div>
     <div class="row">
-      <div><label>ID корпуса</label><input class="b-id" value="${b?.id ?? "building-" + (index + 1)}"></div>
+      <div><label>ID корпуса *</label><input class="b-id" value="${b?.id ?? "building-" + (index + 1)}" required></div>
       <div><label>Название (необязательно)</label><input class="b-name" value="${b?.name ?? ""}"></div>
     </div>
     <label>Форма</label>
@@ -98,8 +98,8 @@ function buildingBlock(index, b) {
       <p class="hint">Так задаются Г-образные, П-образные и другие произвольные формы.</p>
     </div>
     <div class="row">
-      <div><label>Этажей (надземных)</label><input class="b-floors" type="number" min="1" value="${b?.floors_above_ground ?? 9}"></div>
-      <div><label>Высота этажа, м</label><input class="b-floor-height" type="number" min="0.1" step="0.05" value="${b?.floor_height_m ?? 3.0}"></div>
+      <div><label>Этажей (надземных) *</label><input class="b-floors" type="number" min="1" value="${b?.floors_above_ground ?? 9}" required></div>
+      <div><label>Высота этажа, м *</label><input class="b-floor-height" type="number" min="0.1" step="0.05" value="${b?.floor_height_m ?? 3.0}" required></div>
       <div><label>Подземных этажей</label><input class="b-basement" type="number" min="0" value="${b?.basement_floors ?? 0}"></div>
     </div>
     <div class="row">
@@ -268,6 +268,60 @@ let buildingCounter = 0;
 let ruleCounter = 0;
 let zoneCounter = 0;
 
+/** Every field the calculation engine actually needs to produce a full
+ * result (not merely "nice to have"), keyed to a human label for the
+ * consolidated error message. Kept in one place so the highlighting and
+ * the submit-blocking check can never drift apart. */
+function collectRequiredFields(root) {
+  const items = [];
+  const mode = document.getElementById("site-mode")?.value;
+  if (mode === "rectangle") {
+    items.push({ el: document.getElementById("site-width"), label: "Участок: ширина" });
+    items.push({ el: document.getElementById("site-depth"), label: "Участок: глубина" });
+  } else if (mode === "polygon") {
+    items.push({ el: document.getElementById("site-polygon"), label: "Участок: координаты контура" });
+  }
+  root.querySelectorAll("[data-building-index]").forEach((block, i) => {
+    const n = i + 1;
+    items.push({ el: block.querySelector(".b-id"), label: `Корпус ${n}: ID` });
+    items.push({ el: block.querySelector(".b-floors"), label: `Корпус ${n}: этажность` });
+    items.push({ el: block.querySelector(".b-floor-height"), label: `Корпус ${n}: высота этажа` });
+    items.push({ el: block.querySelector(".b-efficiency"), label: `Корпус ${n}: коэфф. эффективности` });
+  });
+  return items.filter((it) => it.el);
+}
+
+/** Fields where at least one of two inputs must be filled. */
+function collectOrRequiredPairs(root) {
+  const pairs = [];
+  root.querySelectorAll("[data-building-index]").forEach((block, i) => {
+    const elA = block.querySelector(".b-units");
+    const elB = block.querySelector(".b-avg-unit");
+    if (elA && elB) {
+      pairs.push({ elA, elB, label: `Корпус ${i + 1}: «Кол-во квартир» или «Средняя площадь квартиры»` });
+    }
+  });
+  return pairs;
+}
+
+/** Toggles the .needs-input highlight on every required field and
+ * returns the list of ones still missing (empty label + element). */
+function refreshValidationHighlights(root) {
+  const missing = [];
+  for (const { el, label } of collectRequiredFields(root)) {
+    const empty = el.value.trim() === "";
+    el.classList.toggle("needs-input", empty);
+    if (empty) missing.push({ el, label });
+  }
+  for (const { elA, elB, label } of collectOrRequiredPairs(root)) {
+    const bothEmpty = elA.value.trim() === "" && elB.value.trim() === "";
+    elA.classList.toggle("needs-input", bothEmpty);
+    elB.classList.toggle("needs-input", bothEmpty);
+    if (bothEmpty) missing.push({ el: elA, label });
+  }
+  return missing;
+}
+
 export async function renderScenarioForm(container, { projectId, scenarioId }) {
   renderTopbar();
   container.innerHTML = `<div class="panel"><span class="spinner"></span> Загрузка...</div>`;
@@ -296,7 +350,7 @@ export async function renderScenarioForm(container, { projectId, scenarioId }) {
     <div class="panel">
       <h1>${isEdit ? "Редактирование сценария" : "Новый сценарий"}</h1>
       <div id="form-error"></div>
-      <form id="scenario-form">
+      <form id="scenario-form" novalidate>
         <label>Название сценария</label>
         <input id="scenario-name" value="${scenario?.name ?? "Сценарий 1"}" required>
 
@@ -416,6 +470,20 @@ export async function renderScenarioForm(container, { projectId, scenarioId }) {
       const block = e.target.closest("[data-rule-index]");
       block.querySelector(".r-params").innerHTML = paramFieldsHtml(e.target.value, {});
     }
+    if (e.target.id === "site-mode") refreshValidationHighlights(container);
+  });
+
+  // Live-highlight required fields as the user types/edits them, so a
+  // field that's been fixed loses its red highlight immediately rather
+  // than waiting for the next submit attempt.
+  container.addEventListener("input", (e) => {
+    if (
+      e.target.matches(
+        "#site-width, #site-depth, #site-polygon, .b-id, .b-floors, .b-floor-height, .b-efficiency, .b-units, .b-avg-unit"
+      )
+    ) {
+      refreshValidationHighlights(container);
+    }
   });
 
   const backProjectId = projectId || scenario?.project_id;
@@ -427,6 +495,18 @@ export async function renderScenarioForm(container, { projectId, scenarioId }) {
     e.preventDefault();
     const errorBox = document.getElementById("form-error");
     errorBox.innerHTML = "";
+
+    const missing = refreshValidationHighlights(container);
+    if (missing.length) {
+      errorBox.innerHTML = `<div class="error-banner">
+        Заполните обязательные поля, подсвеченные красным:<br>
+        ${missing.map((m) => "&bull; " + m.label).join("<br>")}
+      </div>`;
+      missing[0].el.scrollIntoView({ behavior: "smooth", block: "center" });
+      missing[0].el.focus();
+      return;
+    }
+
     try {
       const payload = {
         name: document.getElementById("scenario-name").value.trim(),

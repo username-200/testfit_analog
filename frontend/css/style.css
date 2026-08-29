@@ -79,6 +79,18 @@ input, select, textarea {
 textarea { font-family: monospace; min-height: 90px; }
 input[type="checkbox"] { width: auto; }
 
+/* Highlights a required field that's still empty - applied live as the
+   user edits the form, and swept over the whole form on submit attempt. */
+input.needs-input, select.needs-input, textarea.needs-input {
+  border-color: var(--error);
+  background: rgba(224, 100, 90, 0.1);
+  box-shadow: 0 0 0 1px var(--error);
+}
+input.needs-input:focus, select.needs-input:focus, textarea.needs-input:focus {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--error);
+}
+
 .row { display: flex; gap: 12px; flex-wrap: wrap; }
 .row > * { flex: 1; min-width: 140px; }
 
